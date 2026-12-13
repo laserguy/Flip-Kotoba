@@ -19,7 +19,7 @@ Flip Kotoba is an offline-first Android/iOS app for learning Japanese vocabulary
 - **Word decks**: each word has an optional kanji form, a furigana reading, an English meaning and an optional example sentence. Words are reviewed in **both directions** (JP → EN and EN → JP), and each direction has its own Leitner schedule.
 - **Kanji decks**: each kanji has on/kun readings (always stored in hiragana), meanings and up to two example words.
 - **Getting words in fast**: a dictionary lookup (jisho.org + tatoeba.org) fills in the add-word form. You can also photograph a textbook vocabulary or kanji page, and a vision model (OpenAI, Anthropic or Gemini, using your own API key) extracts every entry for you to review before saving.
-- **Graduation**: once a card has 10 right answers in a row (in both directions, for words), the app offers to move it into a "Memorized" deck. You can move it back later.
+- **Graduation**: once a word has 5 right answers in a row in both directions, the app offers to move it into a "Memorized" deck. You can move it back later. Kanji don't graduate.
 - **Backup/restore** to a JSON file, optionally including review progress.
 
 The real use case: a learner working through a textbook like Genki photographs each chapter's vocab list and has a reviewable deck in a minute. They don't have to type 40 entries by hand.

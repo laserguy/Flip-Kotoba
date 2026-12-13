@@ -1,4 +1,10 @@
-import { guidanceForEmptyQueue, otherDirection } from './reviewDirection';
+import { guidanceForEmptyQueue, masteredDirections, otherDirection } from './reviewDirection';
+import { MEMORIZE_STREAK_THRESHOLD } from './constants';
+
+function wordWithStreaks(jpToEnStreak: number, enToJpStreak: number) {
+  const state = (rightStreak: number) => ({ boxLevel: 1, rightStreak, nextDueAt: new Date(), lastReviewedAt: null });
+  return { jpToEn: state(jpToEnStreak), enToJp: state(enToJpStreak) };
+}
 
 describe('otherDirection', () => {
   it('flips between the two review directions', () => {
@@ -35,5 +41,28 @@ describe('guidanceForEmptyQueue', () => {
   it('reports all caught up when neither direction has anything due', () => {
     expect(guidanceForEmptyQueue('jpToEn', { jpToEn: 0, enToJp: 0 })).toEqual({ kind: 'allCaughtUp' });
     expect(guidanceForEmptyQueue('enToJp', { jpToEn: 0, enToJp: 0 })).toEqual({ kind: 'allCaughtUp' });
+  });
+});
+
+describe('masteredDirections', () => {
+  it('returns nothing while both directions are below the threshold', () => {
+    expect(masteredDirections(wordWithStreaks(MEMORIZE_STREAK_THRESHOLD - 1, 0))).toEqual([]);
+  });
+
+  it('returns the one direction at the threshold', () => {
+    expect(masteredDirections(wordWithStreaks(MEMORIZE_STREAK_THRESHOLD, 2))).toEqual(['jpToEn']);
+    expect(masteredDirections(wordWithStreaks(1, MEMORIZE_STREAK_THRESHOLD))).toEqual(['enToJp']);
+  });
+
+  it('returns both directions when both are at the threshold', () => {
+    expect(masteredDirections(wordWithStreaks(MEMORIZE_STREAK_THRESHOLD, MEMORIZE_STREAK_THRESHOLD))).toEqual([
+      'jpToEn',
+      'enToJp',
+    ]);
+  });
+
+  // Streaks stored under the old threshold of 10 can sit above the current one.
+  it('counts a streak above the threshold as mastered', () => {
+    expect(masteredDirections(wordWithStreaks(7, 3))).toEqual(['jpToEn']);
   });
 });

@@ -1,10 +1,13 @@
 import { createWordUseCases } from './wordUseCases';
 import { createFakeDeckRepository, createFakeWordRepository } from '../testing/fakes';
+import { MEMORIZE_STREAK_THRESHOLD } from '../constants';
+import type { RandomSource } from '../reviewQueue';
 
-function setup() {
+// A fixed random source keeps the shuffled due order the same on every run.
+function setup(random: RandomSource = () => 0.5) {
   const deckRepository = createFakeDeckRepository();
   const wordRepository = createFakeWordRepository();
-  return { ...createWordUseCases(wordRepository, deckRepository), wordRepository, deckRepository };
+  return { ...createWordUseCases(wordRepository, deckRepository, random), wordRepository, deckRepository };
 }
 
 describe('wordUseCases.createWord / updateWord', () => {
@@ -102,36 +105,84 @@ describe('wordUseCases.recordSwipe', () => {
     const word = await createWord({ deckId: 1, furigana: 'たべる', englishMeaning: 'to eat' });
 
     let result;
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < MEMORIZE_STREAK_THRESHOLD; i++) {
       result = await recordSwipe(word.id, 'jpToEn', 'right', new Date('2026-01-01'));
     }
     // jpToEn alone hit the threshold — not ready yet, but acknowledged once.
     expect(result!.readyToMemorize).toBe(false);
     expect(result!.justMasteredDirection).toBe('jpToEn');
-    expect(result!.word.jpToEn.rightStreak).toBe(10);
+    expect(result!.word.jpToEn.rightStreak).toBe(MEMORIZE_STREAK_THRESHOLD);
 
     // A further right swipe on the already-mastered direction must not
     // re-fire the acknowledgment.
     const repeat = await recordSwipe(word.id, 'jpToEn', 'right', new Date('2026-01-02'));
     expect(repeat.justMasteredDirection).toBeNull();
 
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < MEMORIZE_STREAK_THRESHOLD - 1; i++) {
       result = await recordSwipe(word.id, 'enToJp', 'right', new Date('2026-01-01'));
       expect(result.readyToMemorize).toBe(false);
     }
-    // The 10th enToJp swipe completes the second direction: ready to
+    // The last enToJp swipe completes the second direction: ready to
     // memorize, and no separate acknowledgment (the full prompt covers it).
     result = await recordSwipe(word.id, 'enToJp', 'right', new Date('2026-01-01'));
     expect(result.readyToMemorize).toBe(true);
     expect(result.justMasteredDirection).toBeNull();
   });
+
+  // Streaks stored under the old threshold of 10 can sit above the current one.
+  it('treats a stored streak above the threshold as mastered, offering memorize on the next right swipe', async () => {
+    const { createWord, recordSwipe, wordRepository } = setup();
+    const word = await createWord({ deckId: 1, furigana: 'たべる', englishMeaning: 'to eat' });
+    const strongState = { boxLevel: 5, rightStreak: 7, nextDueAt: new Date('2026-01-01'), lastReviewedAt: new Date('2026-01-01') };
+    await wordRepository.updateReviewState(word.id, 'jpToEn', strongState);
+    await wordRepository.updateReviewState(word.id, 'enToJp', strongState);
+
+    const result = await recordSwipe(word.id, 'jpToEn', 'right', new Date('2026-01-02'));
+
+    expect(result.readyToMemorize).toBe(true);
+    expect(result.justMasteredDirection).toBeNull();
+    expect(result.word.jpToEn.rightStreak).toBe(MEMORIZE_STREAK_THRESHOLD);
+  });
 });
 
 describe('wordUseCases.getDueWords', () => {
+  async function createWordsInBoxes(useCases: ReturnType<typeof setup>, boxLevels: number[]) {
+    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    for (const [index, boxLevel] of boxLevels.entries()) {
+      const word = await useCases.createWord({ deckId: 1, furigana: `ことば${index}`, englishMeaning: `word ${index}` });
+      await useCases.wordRepository.updateReviewState(word.id, 'jpToEn', {
+        boxLevel,
+        rightStreak: 0,
+        nextDueAt: yesterday,
+        lastReviewedAt: yesterday,
+      });
+    }
+  }
+
+  it('orders due words by the reviewed direction\'s box, weakest first', async () => {
+    const useCases = setup();
+    await createWordsInBoxes(useCases, [3, 1, 2, 1, 3, 2]);
+
+    const due = await useCases.getDueWords(1, 'jpToEn', new Date());
+
+    expect(due.map((word) => word.jpToEn.boxLevel)).toEqual([1, 1, 2, 2, 3, 3]);
+  });
+
+  it('shuffles the order within a box', async () => {
+    const orders = new Set<string>();
+    for (const fixedValue of [0, 0.3, 0.6, 0.99]) {
+      const useCases = setup(() => fixedValue);
+      await createWordsInBoxes(useCases, [1, 1, 1, 1, 1]);
+      const due = await useCases.getDueWords(1, 'jpToEn', new Date());
+      orders.add(due.map((word) => word.id).join(','));
+    }
+    expect(orders.size).toBeGreaterThan(1);
+  });
+
   it('pauses a direction once it alone is mastered, until the other direction catches up', async () => {
     const { createWord, recordSwipe, getDueWords } = setup();
     const word = await createWord({ deckId: 1, furigana: 'たべる', englishMeaning: 'to eat' });
-    for (let i = 0; i < 10; i++) await recordSwipe(word.id, 'jpToEn', 'right', new Date('2026-01-01'));
+    for (let i = 0; i < MEMORIZE_STREAK_THRESHOLD; i++) await recordSwipe(word.id, 'jpToEn', 'right', new Date('2026-01-01'));
 
     // enToJp was never swiped, so it's still due from its fresh (real-clock)
     // creation timestamp — querying with "now" covers both directions.
@@ -143,8 +194,8 @@ describe('wordUseCases.getDueWords', () => {
   it('resumes normal cycling in both directions once both are mastered', async () => {
     const { createWord, recordSwipe, getDueWords } = setup();
     const word = await createWord({ deckId: 1, furigana: 'たべる', englishMeaning: 'to eat' });
-    for (let i = 0; i < 10; i++) await recordSwipe(word.id, 'jpToEn', 'right', new Date('2026-01-01'));
-    for (let i = 0; i < 10; i++) await recordSwipe(word.id, 'enToJp', 'right', new Date('2026-01-01'));
+    for (let i = 0; i < MEMORIZE_STREAK_THRESHOLD; i++) await recordSwipe(word.id, 'jpToEn', 'right', new Date('2026-01-01'));
+    for (let i = 0; i < MEMORIZE_STREAK_THRESHOLD; i++) await recordSwipe(word.id, 'enToJp', 'right', new Date('2026-01-01'));
 
     const now = new Date();
     expect((await getDueWords(1, 'jpToEn', now)).map((w) => w.id)).toEqual([word.id]);
@@ -216,7 +267,7 @@ describe('wordUseCases.getDueCounts', () => {
   it('does not count a word in a direction paused by mastery', async () => {
     const { createWord, recordSwipe, getDueCounts } = setup();
     const [word] = await createWords(createWord, 1, 1);
-    for (let i = 0; i < 10; i++) await recordSwipe(word.id, 'jpToEn', 'right', new Date('2026-01-01'));
+    for (let i = 0; i < MEMORIZE_STREAK_THRESHOLD; i++) await recordSwipe(word.id, 'jpToEn', 'right', new Date('2026-01-01'));
 
     expect(await getDueCounts(1, new Date())).toEqual({ jpToEn: 0, enToJp: 1 });
   });
@@ -224,8 +275,8 @@ describe('wordUseCases.getDueCounts', () => {
   it('counts a word in both directions again once both are mastered', async () => {
     const { createWord, recordSwipe, getDueCounts } = setup();
     const [word] = await createWords(createWord, 1, 1);
-    for (let i = 0; i < 10; i++) await recordSwipe(word.id, 'jpToEn', 'right', new Date('2026-01-01'));
-    for (let i = 0; i < 10; i++) await recordSwipe(word.id, 'enToJp', 'right', new Date('2026-01-01'));
+    for (let i = 0; i < MEMORIZE_STREAK_THRESHOLD; i++) await recordSwipe(word.id, 'jpToEn', 'right', new Date('2026-01-01'));
+    for (let i = 0; i < MEMORIZE_STREAK_THRESHOLD; i++) await recordSwipe(word.id, 'enToJp', 'right', new Date('2026-01-01'));
 
     expect(await getDueCounts(1, new Date())).toEqual({ jpToEn: 1, enToJp: 1 });
   });

@@ -1,4 +1,4 @@
-import { directionToggleLabel, emptyQueueText, switchDirectionLabel } from './reviewDirectionText';
+import { directionToggleLabel, emptyQueueText, masteredBadgeLabel, switchDirectionLabel } from './reviewDirectionText';
 
 describe('emptyQueueText', () => {
   it('names the finished direction and how many words wait in the other one', () => {
@@ -18,6 +18,13 @@ describe('emptyQueueText', () => {
 
   it('says both directions are done when nothing is due anywhere', () => {
     expect(emptyQueueText('jpToEn', { kind: 'allCaughtUp' })).toBe('All caught up in both directions!');
+  });
+});
+
+describe('masteredBadgeLabel', () => {
+  it('marks the mastered direction with a tick', () => {
+    expect(masteredBadgeLabel('jpToEn')).toBe('JP → EN ✓');
+    expect(masteredBadgeLabel('enToJp')).toBe('EN → JP ✓');
   });
 });
 

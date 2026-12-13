@@ -58,10 +58,9 @@ export const {
   deleteKanji,
   getKanjiById,
   getDueKanji,
+  updateKanji,
   recordKanjiSwipe,
-  moveKanjiToMemorized,
-  revertKanjiFromMemorized,
-} = createKanjiUseCases(kanjiRepository, deckRepository);
+} = createKanjiUseCases(kanjiRepository);
 
 export const { lookupWord } = createWordLookupUseCases(dictionaryLookupService, exampleSentenceService);
 

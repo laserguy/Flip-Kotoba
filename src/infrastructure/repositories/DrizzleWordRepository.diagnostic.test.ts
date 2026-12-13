@@ -3,6 +3,7 @@ import { db } from '../db/client';
 import { DrizzleWordRepository } from './DrizzleWordRepository';
 import { createWordUseCases } from '../../domain/usecases/wordUseCases';
 import { createFakeDeckRepository } from '../../domain/testing/fakes';
+import { MEMORIZE_STREAK_THRESHOLD } from '../../domain/constants';
 
 // Unlike getDue.diagnostic.test.ts (which reproduces the query by hand), this
 // swaps the expo-sqlite client for an in-memory better-sqlite3 database with
@@ -83,7 +84,7 @@ describe('DrizzleWordRepository against a real SQLite database', () => {
 
   it('does not count a word in a direction paused by mastery', async () => {
     const { deckId, words } = await createDeckWithWords(1);
-    for (let i = 0; i < 10; i++) await recordSwipe(words[0].id, 'jpToEn', 'right', new Date('2026-01-01'));
+    for (let i = 0; i < MEMORIZE_STREAK_THRESHOLD; i++) await recordSwipe(words[0].id, 'jpToEn', 'right', new Date('2026-01-01'));
 
     expect(await getDueCounts(deckId, aMomentLater())).toEqual({ jpToEn: 0, enToJp: 1 });
   });

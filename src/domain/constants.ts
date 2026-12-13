@@ -4,7 +4,7 @@ export const MEMORIZED_KANJI_DECK_NAME = 'Memorized Kanji';
 
 export const MIN_BOX_LEVEL = 1;
 export const MAX_BOX_LEVEL = 5;
-export const MEMORIZE_STREAK_THRESHOLD = 10;
+export const MEMORIZE_STREAK_THRESHOLD = 5;
 
 // Days to wait before a word at this box level is due again.
 export const BOX_INTERVAL_DAYS: Record<number, number> = {

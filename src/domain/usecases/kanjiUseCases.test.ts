@@ -1,11 +1,12 @@
 import { createKanjiUseCases } from './kanjiUseCases';
-import { createFakeDeckRepository, createFakeKanjiRepository } from '../testing/fakes';
+import { createFakeKanjiRepository } from '../testing/fakes';
 import { MEMORIZE_STREAK_THRESHOLD } from '../constants';
+import type { RandomSource } from '../reviewQueue';
 
-function setup() {
-  const deckRepository = createFakeDeckRepository();
+// A fixed random source keeps the shuffled due order the same on every run.
+function setup(random: RandomSource = () => 0.5) {
   const kanjiRepository = createFakeKanjiRepository();
-  return { ...createKanjiUseCases(kanjiRepository, deckRepository), kanjiRepository, deckRepository };
+  return { ...createKanjiUseCases(kanjiRepository, random), kanjiRepository };
 }
 
 const baseInput = {
@@ -63,23 +64,20 @@ describe('kanjiUseCases.recordKanjiSwipe', () => {
     const { createKanji, recordKanjiSwipe } = setup();
     const kanji = await createKanji(baseInput);
 
-    const { kanji: updated, readyToMemorize } = await recordKanjiSwipe(kanji.id, 'right', new Date('2026-01-01'));
+    const { kanji: updated } = await recordKanjiSwipe(kanji.id, 'right', new Date('2026-01-01'));
 
     expect(updated.boxLevel).toBe(2);
     expect(updated.rightStreak).toBe(1);
-    expect(readyToMemorize).toBe(false);
   });
 
-  it('signals readyToMemorize once the streak reaches the threshold', async () => {
+  it('never reports graduation, however long the streak', async () => {
     const { createKanji, recordKanjiSwipe } = setup();
     const kanji = await createKanji(baseInput);
 
-    let readyToMemorize = false;
-    for (let i = 0; i < MEMORIZE_STREAK_THRESHOLD; i++) {
-      ({ readyToMemorize } = await recordKanjiSwipe(kanji.id, 'right', new Date('2026-01-01')));
+    for (let i = 0; i < MEMORIZE_STREAK_THRESHOLD * 2; i++) {
+      const result = await recordKanjiSwipe(kanji.id, 'right', new Date('2026-01-01'));
+      expect(result).not.toHaveProperty('readyToMemorize');
     }
-
-    expect(readyToMemorize).toBe(true);
   });
 
   it('resets the box and streak on a left swipe', async () => {
@@ -99,46 +97,118 @@ describe('kanjiUseCases.recordKanjiSwipe', () => {
   });
 });
 
-describe('kanjiUseCases.moveKanjiToMemorized / revertKanjiFromMemorized', () => {
-  it('moves a kanji into a lazily-created Memorized Kanji deck, remembering its origin', async () => {
-    const { createKanji, moveKanjiToMemorized, deckRepository } = setup();
-    const kanji = await createKanji({ ...baseInput, deckId: 42 });
+describe('kanjiUseCases.getDueKanji', () => {
+  async function createKanjiInBoxes(useCases: ReturnType<typeof setup>, boxLevels: number[]) {
+    const characters = ['一', '二', '三', '四', '五', '六'];
+    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    for (const [index, boxLevel] of boxLevels.entries()) {
+      const kanji = await useCases.createKanji({ ...baseInput, character: characters[index] });
+      await useCases.kanjiRepository.updateReviewState(kanji.id, {
+        boxLevel,
+        rightStreak: 0,
+        nextDueAt: yesterday,
+        lastReviewedAt: yesterday,
+      });
+    }
+  }
 
-    const moved = await moveKanjiToMemorized(kanji.id);
-    const memorizedDeck = await deckRepository.getMemorized('kanji');
+  it('orders due kanji by box, weakest first', async () => {
+    const useCases = setup();
+    await createKanjiInBoxes(useCases, [2, 1, 3, 1, 2]);
 
-    expect(memorizedDeck).not.toBeNull();
-    expect(memorizedDeck!.content).toBe('kanji');
-    expect(moved.deckId).toBe(memorizedDeck!.id);
-    expect(moved.originDeckId).toBe(42);
+    const due = await useCases.getDueKanji(1, new Date());
+
+    expect(due.map((kanji) => kanji.boxLevel)).toEqual([1, 1, 2, 2, 3]);
   });
 
-  it('does not reuse the words Memorized deck for kanji', async () => {
-    const { createKanji, moveKanjiToMemorized, deckRepository } = setup();
-    const kanji = await createKanji({ ...baseInput, deckId: 42 });
+  it('shuffles the order within a box', async () => {
+    const orders = new Set<string>();
+    for (const fixedValue of [0, 0.3, 0.6, 0.99]) {
+      const useCases = setup(() => fixedValue);
+      await createKanjiInBoxes(useCases, [1, 1, 1, 1, 1]);
+      const due = await useCases.getDueKanji(1, new Date());
+      orders.add(due.map((kanji) => kanji.character).join(''));
+    }
+    expect(orders.size).toBeGreaterThan(1);
+  });
+});
 
-    await moveKanjiToMemorized(kanji.id);
+describe('kanjiUseCases.updateKanji', () => {
+  async function createReviewedKanji(useCases: ReturnType<typeof setup>) {
+    const kanji = await useCases.createKanji(baseInput);
+    const reviewedAt = new Date('2026-01-01');
+    await useCases.kanjiRepository.updateReviewState(kanji.id, {
+      boxLevel: 4,
+      rightStreak: 3,
+      nextDueAt: new Date('2026-01-08'),
+      lastReviewedAt: reviewedAt,
+    });
+    return kanji;
+  }
 
-    expect(await deckRepository.getMemorized('words')).toBeNull();
+  it('replaces every field, the character included', async () => {
+    const useCases = setup();
+    const kanji = await createReviewedKanji(useCases);
+
+    const updated = await useCases.updateKanji(kanji.id, {
+      character: '氷',
+      onReadings: ['ヒョウ'],
+      kunReadings: ['こおり'],
+      meanings: ['ice'],
+      exampleWords: [{ japanese: '氷山', english: 'iceberg' }],
+    });
+
+    expect(updated.character).toBe('氷');
+    expect(updated.onReadings).toEqual(['ひょう']);
+    expect(updated.kunReadings).toEqual(['こおり']);
+    expect(updated.meanings).toEqual(['ice']);
+    expect(updated.exampleWords).toEqual([{ japanese: '氷山', english: 'iceberg' }]);
   });
 
-  it('reverts a memorized kanji to its origin deck and resets review state', async () => {
-    const { createKanji, moveKanjiToMemorized, revertKanjiFromMemorized } = setup();
-    const kanji = await createKanji({ ...baseInput, deckId: 42 });
-    await moveKanjiToMemorized(kanji.id);
+  it('normalizes the edit the same way as creating', async () => {
+    const useCases = setup();
+    const kanji = await createReviewedKanji(useCases);
 
-    const reverted = await revertKanjiFromMemorized(kanji.id);
+    const updated = await useCases.updateKanji(kanji.id, {
+      character: '  水  ',
+      onReadings: ['スイ', ' スイ '],
+      kunReadings: ['', 'みず'],
+      meanings: [' water ', 'water'],
+      exampleWords: [{ japanese: ' 水曜日 ', english: ' Wednesday ' }, { japanese: '', english: 'nothing' }],
+    });
 
-    expect(reverted.deckId).toBe(42);
-    expect(reverted.originDeckId).toBeNull();
-    expect(reverted.boxLevel).toBe(1);
-    expect(reverted.rightStreak).toBe(0);
+    expect(updated.character).toBe('水');
+    expect(updated.onReadings).toEqual(['すい']);
+    expect(updated.kunReadings).toEqual(['みず']);
+    expect(updated.meanings).toEqual(['water']);
+    expect(updated.exampleWords).toEqual([{ japanese: '水曜日', english: 'Wednesday' }]);
   });
 
-  it('refuses to revert when the origin deck is gone', async () => {
-    const { createKanji, revertKanjiFromMemorized } = setup();
-    const kanji = await createKanji(baseInput);
+  it('keeps the deck and review progress', async () => {
+    const useCases = setup();
+    const kanji = await createReviewedKanji(useCases);
 
-    await expect(revertKanjiFromMemorized(kanji.id)).rejects.toThrow('can no longer be reverted');
+    const updated = await useCases.updateKanji(kanji.id, { ...baseInput, character: '氷' });
+
+    expect(updated.deckId).toBe(baseInput.deckId);
+    expect(updated.boxLevel).toBe(4);
+    expect(updated.rightStreak).toBe(3);
+    expect(updated.nextDueAt).toEqual(new Date('2026-01-08'));
+    expect(updated.lastReviewedAt).toEqual(new Date('2026-01-01'));
+  });
+
+  it('rejects more than one character and leaves the kanji unchanged', async () => {
+    const useCases = setup();
+    const kanji = await createReviewedKanji(useCases);
+
+    await expect(useCases.updateKanji(kanji.id, { ...baseInput, character: '水曜' })).rejects.toThrow(
+      'A kanji entry must be a single character.',
+    );
+    expect((await useCases.getKanjiById(kanji.id))?.character).toBe('水');
+  });
+
+  it('throws when the kanji does not exist', async () => {
+    const { updateKanji } = setup();
+    await expect(updateKanji(999, baseInput)).rejects.toThrow('Kanji 999 not found');
   });
 });

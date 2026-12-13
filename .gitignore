@@ -39,3 +39,6 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# local release plans (contain personal paths and data details)
+/plans/

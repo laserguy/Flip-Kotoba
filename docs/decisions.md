@@ -31,12 +31,43 @@
 **Why**: Recognising a word and producing it are different skills, and a shared state would let one hide gaps in the other.
 
 **Consequences**:
-- A word only becomes ready to memorize when **both** directions reach the 10-right streak.
+- A word only becomes ready to memorize when **both** directions reach the 5-right streak.
 - **Pause rule**: once one direction is mastered and the other isn't, the mastered direction stops coming up in `getDue` until its sibling catches up. Reviews go where they're needed. The rule is enforced in SQL (`DrizzleWordRepository.getDue`) and mirrored in the fake.
 - `getDueCounts` reuses `getDue` instead of a separate `COUNT` query, so the counts on the direction toggle always match what a session shows, pause rule included.
 - The backup format went to v3 to carry `reverseSrs`. v1 and v2 files still restore, with fresh reverse state.
 
 **Why mirrored columns and not a child table**: There are exactly two directions, and both are always read together.
+
+## Kanji don't graduate, and are editable
+
+**Decision**: Kanji never move to a Memorized deck: there's no memorize prompt for kanji, and a learned kanji stays in its deck at box 5. Every field of a kanji can be edited, the character included; editing keeps review progress. Adding a kanji by hand is still not offered.
+
+**Why**: The owner has separate plans for kanji, so graduation is switched off rather than redesigned. Scans can misread a character, and the only fix used to be deleting the kanji and losing its progress.
+
+**Consequences**:
+- `KanjiRepository` lost `moveToMemorized` / `revertFromMemorized` and gained `update` (content columns only).
+- `Kanji.originDeckId` stays until the backup format is next changed, since backups still carry it.
+
+## Randomized review order with fresh-card spacing
+
+**Decision**: A session shuffles cards within each box (weakest box still first). A missed card returns after a random 3–7 cards that haven't been missed this session. Both rules live in the pure `src/domain/reviewQueue.ts`, with the random source injected.
+
+**Why**: The old rule put a missed card exactly 3 cards back. Missing 4 cards in a row made those 4 repeat among themselves until one was known, with no new card in between, and the fixed order let you anticipate cards instead of recalling them.
+
+**Consequences**:
+- Only cards not yet missed count towards the gap, so missed cards can't keep each other cycling.
+- After a run of misses, the first missed card can come back right after the others (they were new when it was put back). From its next miss on, new cards always come in between.
+- Shuffling happens in the use cases, not in SQL, so it's testable against the fakes.
+
+## Memorize threshold lowered from 10 to 5
+
+**Decision**: `MEMORIZE_STREAK_THRESHOLD` is 5, down from 10, for both word directions.
+
+**Why**: Asked for after three months of daily use. A card at box 5 comes back every 14 days, so a 10-right streak took months of unbroken right answers before a word could graduate.
+
+**Consequences**:
+- Streaks stored under the old value (6–10) still count as mastered. The next right swipe stores 5. No data migration and no streak reset; the 0–10 check constraint stays valid.
+- Words already at 5+ in one direction only are paused in that direction straight after the upgrade (the existing pause rule). The word list shows a `JP → EN ✓` / `EN → JP ✓` badge so it's clear why.
 
 ## JSON columns for kanji readings and meanings
 

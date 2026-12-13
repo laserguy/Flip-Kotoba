@@ -12,7 +12,7 @@ A Japanese vocabulary/kanji flashcard app (Expo/React Native + expo-sqlite/Drizz
 
 - **`Deck`** — `{ id, name, description, kind, content, createdAt }`. `kind: 'normal'|'memorized'`, `content: 'words'|'kanji'`. A deck holds words *or* kanji, never both. Exactly one memorized deck exists per content type (enforced by a DB constraint, see Schema below).
 - **`Word`** — `{ id, deckId, originDeckId, kanji, furigana, englishMeaning, exampleSentenceJp/En, jpToEn, enToJp, createdAt }`. SRS state (`WordReviewState`) is tracked **independently per direction** (`jpToEn` and `enToJp` each have their own box level/streak/due date) — a word can be mastered one way and not the other.
-- **`Kanji`** — `{ id, deckId, originDeckId, character, onReadings[], kunReadings[], meanings[], exampleWords[] (0-2), boxLevel, rightStreak, nextDueAt, lastReviewedAt, createdAt }`. Single-direction SRS (unlike `Word`).
+- **`Kanji`** — `{ id, deckId, originDeckId, character, onReadings[], kunReadings[], meanings[], exampleWords[] (0-2), boxLevel, rightStreak, nextDueAt, lastReviewedAt, createdAt }`. Single-direction SRS (unlike `Word`). Kanji never graduate: a learned kanji stays in its deck at box 5. `originDeckId` is only kept because backups still carry it. `KanjiContent` is the user-editable part (everything except deck and review progress).
 - **`Backup`** — versioned snapshot format (`BACKUP_FORMAT_VERSION = 3`; v1 words-only, v2 added kanji/content, v3 added reverse-direction SRS). `BackupSnapshot` holds decks/words/kanji entries.
 - **`LLMProvider`** — `'openai'|'anthropic'|'gemini'`, plus per-provider display/cost metadata for Settings.
 
@@ -20,13 +20,19 @@ A Japanese vocabulary/kanji flashcard app (Expo/React Native + expo-sqlite/Drizz
 
 Leitner box system, boxes 1–5. `BOX_INTERVAL_DAYS` (`src/domain/constants.ts`) maps box → days until due: `{1:0, 2:1, 3:3, 4:7, 5:14}`. `applySwipe(current, direction, now)`:
 - **left** (don't know) → box resets to 1, streak resets to 0, due immediately.
-- **right** (know it) → box +1 (capped at 5), streak +1 (capped at 10); `readyToMemorize = streak >= MEMORIZE_STREAK_THRESHOLD (10)`.
+- **right** (know it) → box +1 (capped at 5), streak +1 (capped at 5); `readyToMemorize = streak >= MEMORIZE_STREAK_THRESHOLD (5)`. Streaks stored under the old threshold of 10 (6–10) still count as mastered, and the next right swipe brings them down to 5.
 
 For words, `recordSwipe` only reports `readyToMemorize` once **both** directions have hit the threshold. **Pause rule**: a direction that is mastered while its sibling isn't is excluded from `getDue`. It doesn't come up for review until the other direction catches up, and then pausing stops applying. The rule is enforced in SQL in `DrizzleWordRepository.getDue` and mirrored in the fake.
 
 ### Review directions (`src/domain/reviewDirection.ts`)
 
-`otherDirection()`, the `DueCounts` shape (`{ jpToEn, enToJp }`), and `guidanceForEmptyQueue(current, dueCounts)`: once one direction's review queue is empty, it returns either `switchDirection` (the other direction still has words due, with the count) or `allCaughtUp`. The directions are scheduled independently, so finishing one says nothing about the other; this is what lets the review screen point the user at the other direction instead of implying they're done for the day.
+`otherDirection()`, the `DueCounts` shape (`{ jpToEn, enToJp }`), `masteredDirections(word)` (the directions at or above the threshold, shown as a badge on the word list so a paused direction is explained), and `guidanceForEmptyQueue(current, dueCounts)`: once one direction's review queue is empty, it returns either `switchDirection` (the other direction still has words due, with the count) or `allCaughtUp`. The directions are scheduled independently, so finishing one says nothing about the other; this is what lets the review screen point the user at the other direction instead of implying they're done for the day.
+
+### Review order (`src/domain/reviewQueue.ts`)
+
+Pure ordering rules for a review session, with the random source injected so tests are deterministic:
+- `shuffleWithinBoxes(items, boxLevelOf, random)` keeps boxes in ascending order (weakest first) and shuffles inside each box. `getDueWords` (by the reviewed direction's box) and `getDueKanji` apply it, so the SQL `orderBy` is only a starting point. `getDueCounts` only counts and is unaffected.
+- `requeueMissedCard(remaining, missedCard, missedIds, random)` puts a missed card back after a random `MIN_MISSED_CARD_GAP`–`MAX_MISSED_CARD_GAP` (3–7) *fresh* cards, i.e. cards not missed earlier in the session. Already-missed cards don't count, so a group of missed cards can't cycle among themselves. With too few fresh cards left, it goes after all of them, never straight back on top while anything else waits.
 
 ### Kana normalization (`src/domain/kana.ts`)
 
@@ -40,7 +46,7 @@ Interfaces the domain depends on; infrastructure implements them.
 |---|---|
 | `DeckRepository` | Deck CRUD (including rename via `update`), `findByName` (case-insensitive, scoped to content type — backs duplicate-name rejection), `getOrCreateMemorized(content)` |
 | `WordRepository` | Word CRUD, `getDue`, `updateReviewState`, move/revert memorized |
-| `KanjiRepository` | Same shape as `WordRepository`, single-direction |
+| `KanjiRepository` | Kanji CRUD, `getDue`, `updateReviewState`, `update` (content only, review progress untouched), single-direction. No memorize/revert |
 | `BackupRepository` | `readAll()` / `replaceAll()` (atomic full-DB snapshot restore) |
 | `DictionaryLookupService` | Word lookup by query string |
 | `ExampleSentenceService` | Example sentence lookup |
@@ -53,8 +59,8 @@ Interfaces the domain depends on; infrastructure implements them.
 One file per feature area, each exporting the operations screens call through the composition root:
 
 - **`deckUseCases`** — create/rename (`updateDeck`) share name validation (trim, `DECK_NAME_MAX_LENGTH = 20`) and reject a case-insensitive duplicate name within the same content type (word decks and kanji decks may reuse a name), `getDeck`, delete.
-- **`wordUseCases`** — create/update (validates JP example sentence requires an EN translation), delete, get, `getDueWords`, `getDueCounts` (due count per direction, built on the same `getDue` so it always matches what a review session shows, pause rule included), `recordSwipe` (applies SRS, flags `readyToMemorize` only once *both* directions are mastered, plus a one-shot `justMasteredDirection` notice), move/revert memorized.
-- **`kanjiUseCases`** — same shape as word use cases, single-direction SRS, hiragana-normalizes readings on create.
+- **`wordUseCases`** — create/update (validates JP example sentence requires an EN translation), delete, get, `getDueWords` (shuffled within boxes, see Review order), `getDueCounts` (due count per direction, built on the same `getDue` so it always matches what a review session shows, pause rule included), `recordSwipe` (applies SRS, flags `readyToMemorize` only once *both* directions are mastered, plus a one-shot `justMasteredDirection` notice), move/revert memorized.
+- **`kanjiUseCases`** — create, `updateKanji` (every field, the character included, since scans can misread it; same normalization as create; keeps review progress), delete, get, `getDueKanji` (shuffled within boxes), `recordKanjiSwipe` (single-direction SRS, never reports graduation). Hiragana-normalizes readings on create and edit.
 - **`backupUseCases`** — `createBackup`/`restoreBackup`; restore does strict validation of untrusted JSON and rejects newer format versions than this app understands.
 - **`wordLookupUseCases`** / **`kanjiLookupUseCases`** — dictionary-backed autofill for the add-word/add-kanji forms and scan review screens.
 - **`vocabScanUseCases`** / **`kanjiScanUseCases`** — drive a page scan through the vision model and normalize results.
@@ -110,7 +116,7 @@ Instantiates every infrastructure singleton and wires it into the matching `crea
 ## Database schema (`src/infrastructure/db/schema.ts`, Drizzle/SQLite)
 
 - **`decks`** — `id, name, description, kind, content, createdAt`. Partial unique index enforces exactly one `kind='memorized'` deck per `content` value.
-- **`words`** — FK `deckId`→decks (cascade delete), `originDeckId`→decks (set null). Mirrored SRS columns for `jpToEn` and the `reverse*` (enToJp) direction. Check constraints: box levels 1–5, streaks 0–10, and JP example sentence requires an EN translation. Indexed on `(deckId, nextDueAt)` and `(deckId, reverseNextDueAt)` for due-list queries.
+- **`words`** — FK `deckId`→decks (cascade delete), `originDeckId`→decks (set null). Mirrored SRS columns for `jpToEn` and the `reverse*` (enToJp) direction. Check constraints: box levels 1–5, streaks 0–10 (wider than the threshold of 5, so streaks stored under the old threshold of 10 stay valid), and JP example sentence requires an EN translation. Indexed on `(deckId, nextDueAt)` and `(deckId, reverseNextDueAt)` for due-list queries.
 - **`kanji`** — same FK shape, single-direction SRS columns. `onReadings`/`kunReadings`/`meanings`/`exampleWords` are stored as **JSON text columns**, not child tables — deliberate, since they're display-only and never filtered/joined on.
 
 Migrations live in `drizzle/*.sql`, applied via `drizzle-orm/expo-sqlite/migrator` at app startup (`App.tsx`).
@@ -119,21 +125,22 @@ Migrations live in `drizzle/*.sql`, applied via `drizzle-orm/expo-sqlite/migrato
 
 - **Screens** (`src/screens/`), one per route:
   - `DeckListScreen`: Words/Kanji toggle; rename/delete through the ⋮ menu.
-  - `DeckDetailScreen`: dispatches to `WordDeckDetailScreen` or `KanjiDeckDetailScreen` by deck content. Each has a list/flashcards mode and a sort cycle.
+  - `DeckDetailScreen`: dispatches to `WordDeckDetailScreen` or `KanjiDeckDetailScreen` by deck content. Each has a list/flashcards mode and a sort cycle. The word list shows a badge (e.g. `JP → EN ✓`) for each mastered direction.
   - `DeckFormScreen`: create or rename a deck.
   - `WordFormScreen`: add/edit a word, with dictionary lookup.
   - `WordDetailScreen`: read-only view of a memorized word, with revert and pronunciation.
-  - `KanjiDetailScreen`: read-only kanji view; actions live in a `HeaderMenu`.
+  - `KanjiDetailScreen`: read-only kanji view; actions (edit, delete) live in a `HeaderMenu`. Reloads on focus so an edit shows on return.
+  - `KanjiFormScreen`: edit-only kanji form (modal), opened from `KanjiDetailScreen`'s menu or the ✎ on a kanji flashcard. Readings and meanings are edited as comma-separated text (`,` or `、`), plus two example-word slots.
   - `ScanVocabScreen` / `ScanKanjiScreen`: camera → vision model → editable review → bulk create.
   - `SettingsScreen`: provider/API key, theme, backup export/import, review-schedule explainer.
   - `OnboardingScreen`: first-launch slides, replayable from Settings.
 - **Other components** (`src/components/`):
-  - `KanjiFlashcards`: the kanji counterpart of `FlashcardStack` (single direction).
+  - `KanjiFlashcards`: the kanji counterpart of `FlashcardStack` (single direction, no memorize prompt, ✎ opens `KanjiFormScreen`).
   - `KanjiDetailBody`: the ordered on/kun/meanings/examples view, shared by the kanji card back and `KanjiDetailScreen`.
-  - `MemorizePrompt`: the graduation prompt.
+  - `MemorizePrompt`: the graduation prompt (words only; `SwipeDeck`'s `renderMemorizePrompt` is optional).
   - `HeaderMenu`: a ⋮ dropdown for header actions.
   - `ErrorBoundary`: the root error boundary that reports to `crashReporting`.
-- **`SwipeDeck.tsx`** (`src/components/`) — the shared flashcard gesture engine used for both words and kanji. Pan gesture drives `translateX`/rotation via reanimated; past a threshold (`0.28 * screen width`) the card animates off and `onSwipe` fires; a tap (raced against the pan, not chained) flips the card. A left-swiped (missed) card is requeued 3 positions back rather than to the end, so it resurfaces soon but not immediately. Optional `onSpeak`/`onEdit` render absolutely-positioned buttons outside the `GestureDetector` so they don't fight the pan/tap gesture; `onSpeak` can be restricted to one side of the card via `speakSide` (`FlashcardStack` uses this to show a manual pronunciation button only on the Japanese (front) side during `jpToEn` review — pronunciation is deliberately manual-only and `jpToEn`-only, not auto-played and not offered for `enToJp`).
+- **`SwipeDeck.tsx`** (`src/components/`) — the shared flashcard gesture engine used for both words and kanji. Pan gesture drives `translateX`/rotation via reanimated; past a threshold (`0.28 * screen width`) the card animates off and `onSwipe` fires; a tap (raced against the pan, not chained) flips the card. A left-swiped (missed) card is put back with `requeueMissedCard` (see Review order above); `SwipeDeck` keeps the session's missed card ids in a ref for it. Optional `onSpeak`/`onEdit` render absolutely-positioned buttons outside the `GestureDetector` so they don't fight the pan/tap gesture; `onSpeak` can be restricted to one side of the card via `speakSide` (`FlashcardStack` uses this to show a manual pronunciation button only on the Japanese (front) side during `jpToEn` review — pronunciation is deliberately manual-only and `jpToEn`-only, not auto-played and not offered for `enToJp`).
 - **Navigation** (`src/navigation/RootNavigator.tsx`) — native-stack, several screens presented as modals.
 - **`FlashcardStack.tsx`** + **`useWordReviewSession`** (`src/hooks/`) — the word review session. The hook owns the review direction, that direction's due queue and both directions' due counts; the deck screen's direction toggle shows those counts (`JP → EN (n)`). Switching direction or re-entering review clears the queue first so `SwipeDeck` remounts with a fresh one (it only seeds its queue on mount), and a request-id guard drops slow responses for a direction the user already left. When the queue empties, `FlashcardStack` uses `guidanceForEmptyQueue` to show how many words are due in the other direction, with a switch button (`SwipeDeck`'s optional `emptyAction`). Display strings for directions live in `src/components/reviewDirectionText.ts`.
 - **Theme** (`src/theme/`) — `ThemePreference` (`system`/`light`/`dark`) resolved against the OS scheme, persisted via `themePreferenceStore`, mapped to both app-level tokens and React Navigation's theme.

@@ -1,8 +1,8 @@
-import type { DeckRepository } from '../repositories/DeckRepository';
 import type { KanjiRepository } from '../repositories/KanjiRepository';
-import type { KanjiInput } from '../entities/Kanji';
+import type { KanjiContent, KanjiInput } from '../entities/Kanji';
 import { applySwipe } from '../srs';
 import { toHiragana } from '../kana';
+import { shuffleWithinBoxes, type RandomSource } from '../reviewQueue';
 
 function cleanList(values: string[]): string[] {
   const seen = new Set<string>();
@@ -17,7 +17,7 @@ function cleanList(values: string[]): string[] {
   return cleaned;
 }
 
-function normalize(input: KanjiInput): KanjiInput {
+function normalize(input: KanjiContent): KanjiContent {
   const character = input.character.trim();
   // A kanji entry is exactly one character. Array.from walks code points (not
   // UTF-16 units), so a kanji outside the Basic Multilingual Plane still counts
@@ -27,7 +27,6 @@ function normalize(input: KanjiInput): KanjiInput {
   }
 
   return {
-    deckId: input.deckId,
     character,
     // Every reading is stored in hiragana, regardless of source — this is the
     // last checkpoint before persistence, in case a caller other than the scan
@@ -41,12 +40,24 @@ function normalize(input: KanjiInput): KanjiInput {
   };
 }
 
-export function createKanjiUseCases(kanjiRepository: KanjiRepository, deckRepository: DeckRepository) {
+export function createKanjiUseCases(kanjiRepository: KanjiRepository, random: RandomSource = Math.random) {
   return {
-    createKanji: async (input: KanjiInput) => kanjiRepository.create(normalize(input)),
+    createKanji: async (input: KanjiInput) => kanjiRepository.create({ deckId: input.deckId, ...normalize(input) }),
+
+    // Scans can misread a character, so every field is editable, the character
+    // included. Review progress is kept.
+    updateKanji: async (id: number, content: KanjiContent) => {
+      const normalized = normalize(content);
+      if (!(await kanjiRepository.findById(id))) throw new Error(`Kanji ${id} not found`);
+      return kanjiRepository.update(id, normalized);
+    },
+
     deleteKanji: (id: number) => kanjiRepository.delete(id),
     getKanjiById: (id: number) => kanjiRepository.findById(id),
-    getDueKanji: (deckId: number, now: Date = new Date()) => kanjiRepository.getDue(deckId, now),
+    getDueKanji: async (deckId: number, now: Date = new Date()) => {
+      const dueKanji = await kanjiRepository.getDue(deckId, now);
+      return shuffleWithinBoxes(dueKanji, (kanji) => kanji.boxLevel, random);
+    },
 
     recordKanjiSwipe: async (kanjiId: number, direction: 'right' | 'left', now: Date = new Date()) => {
       const current = await kanjiRepository.findById(kanjiId);
@@ -60,23 +71,8 @@ export function createKanjiUseCases(kanjiRepository: KanjiRepository, deckReposi
         lastReviewedAt: now,
       });
 
-      return { kanji, readyToMemorize: outcome.readyToMemorize };
-    },
-
-    moveKanjiToMemorized: async (kanjiId: number) => {
-      const memorizedDeck = await deckRepository.getOrCreateMemorized('kanji');
-      const current = await kanjiRepository.findById(kanjiId);
-      if (!current) throw new Error(`Kanji ${kanjiId} not found`);
-      return kanjiRepository.moveToMemorized(kanjiId, memorizedDeck.id, current.deckId);
-    },
-
-    revertKanjiFromMemorized: async (kanjiId: number) => {
-      const current = await kanjiRepository.findById(kanjiId);
-      if (!current) throw new Error(`Kanji ${kanjiId} not found`);
-      if (!current.originDeckId) {
-        throw new Error('This kanji can no longer be reverted (its original deck was deleted).');
-      }
-      return kanjiRepository.revertFromMemorized(kanjiId, current.originDeckId);
+      // Kanji never graduate: a learned kanji stays in its deck at box 5.
+      return { kanji };
     },
   };
 }

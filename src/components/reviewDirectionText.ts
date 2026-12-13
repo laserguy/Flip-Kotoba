@@ -17,6 +17,10 @@ export function emptyQueueText(current: ReviewDirection, guidance: EmptyQueueGui
   }.`;
 }
 
+export function masteredBadgeLabel(direction: ReviewDirection): string {
+  return `${DIRECTION_LABELS[direction]} ✓`;
+}
+
 export function switchDirectionLabel(direction: ReviewDirection): string {
   return `Review ${DIRECTION_LABELS[direction]}`;
 }

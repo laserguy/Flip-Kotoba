@@ -6,6 +6,8 @@ export interface KanjiExampleWord {
 export interface Kanji {
   id: number;
   deckId: number;
+  // Only set on kanji graduated before graduation was removed. Kept for now
+  // because backups still carry it.
   originDeckId: number | null;
   character: string; // a single kanji, shown on its own on the flashcard front
   onReadings: string[]; // 音読み
@@ -21,11 +23,15 @@ export interface Kanji {
   createdAt: Date;
 }
 
-export interface KanjiInput {
-  deckId: number;
+// Everything about a kanji that the user can edit, without its deck or review progress.
+export interface KanjiContent {
   character: string;
   onReadings: string[];
   kunReadings: string[];
   meanings: string[];
   exampleWords: KanjiExampleWord[];
+}
+
+export interface KanjiInput extends KanjiContent {
+  deckId: number;
 }

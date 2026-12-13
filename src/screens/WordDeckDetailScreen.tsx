@@ -5,7 +5,8 @@ import type { RootStackParamList } from '../types/navigation';
 import { useWordsInDeck, type WordSort } from '../infrastructure/queries/useWordsInDeck';
 import type { ReviewDirection, Word } from '../domain/entities/Word';
 import FlashcardStack from '../components/FlashcardStack';
-import { directionToggleLabel } from '../components/reviewDirectionText';
+import { directionToggleLabel, masteredBadgeLabel } from '../components/reviewDirectionText';
+import { masteredDirections } from '../domain/reviewDirection';
 import { useWordReviewSession } from '../hooks/useWordReviewSession';
 import { useTheme } from '../theme/useTheme';
 import type { ThemeColors } from '../theme/tokens';
@@ -140,12 +141,27 @@ export default function WordDeckDetailScreen({ route, navigation }: Props) {
                   <Text style={styles.wordFurigana}>{item.kanji || item.furigana}</Text>
                   {item.kanji ? <Text style={styles.wordSub}>{item.furigana}</Text> : null}
                   <Text style={styles.wordMeaning}>{item.englishMeaning}</Text>
+                  {!isMemorized && <MasteredBadges word={item} styles={styles} />}
                 </View>
               </Pressable>
             )}
           />
         </>
       )}
+    </View>
+  );
+}
+
+function MasteredBadges({ word, styles }: { word: Word; styles: ReturnType<typeof createStyles> }) {
+  const directions = masteredDirections(word);
+  if (directions.length === 0) return null;
+  return (
+    <View style={styles.badgeRow}>
+      {directions.map((direction) => (
+        <Text key={direction} style={styles.badge}>
+          {masteredBadgeLabel(direction)}
+        </Text>
+      ))}
     </View>
   );
 }
@@ -190,5 +206,16 @@ function createStyles(colors: ThemeColors) {
     wordFurigana: { fontSize: 17, fontWeight: '600', color: colors.textPrimary },
     wordSub: { fontSize: 13, color: colors.textMuted },
     wordMeaning: { fontSize: 14, color: colors.textSecondary, marginTop: 2 },
+    badgeRow: { flexDirection: 'row', gap: 6, marginTop: 6 },
+    badge: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: colors.textSecondary,
+      backgroundColor: colors.surfaceAlt,
+      borderRadius: 8,
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+      overflow: 'hidden',
+    },
   });
 }

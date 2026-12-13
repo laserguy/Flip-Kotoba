@@ -9,6 +9,7 @@ import SettingsScreen from '../screens/SettingsScreen';
 import ScanVocabScreen from '../screens/ScanVocabScreen';
 import ScanKanjiScreen from '../screens/ScanKanjiScreen';
 import KanjiDetailScreen from '../screens/KanjiDetailScreen';
+import KanjiFormScreen from '../screens/KanjiFormScreen';
 import OnboardingScreen from '../screens/OnboardingScreen';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -65,6 +66,11 @@ export default function RootNavigator({ initialRouteName }: { initialRouteName: 
         options={{ title: 'Scan Kanji Page', presentation: 'modal' }}
       />
       <Stack.Screen name="KanjiDetail" component={KanjiDetailScreen} options={{ title: 'Kanji' }} />
+      <Stack.Screen
+        name="KanjiForm"
+        component={KanjiFormScreen}
+        options={{ title: 'Edit Kanji', presentation: 'modal' }}
+      />
     </Stack.Navigator>
   );
 }

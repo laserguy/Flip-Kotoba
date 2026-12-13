@@ -12,7 +12,7 @@ The **Decks** screen has a **Words / Kanji** toggle. A deck holds either words o
 
 - **+ New** creates a deck of the type currently shown. Names are trimmed, capped at 20 characters, and must be unique (case-insensitive) within that type. A word deck and a kanji deck can share a name.
 - **⋮** on a row offers **Rename** or **Delete**. Deleting asks you to confirm twice and removes every card in the deck.
-- **Memorized** / **Memorized Kanji** decks are created automatically the first time a card graduates. You can't add cards to them directly.
+- The **Memorized** deck is created automatically the first time a word graduates. You can't add cards to it directly. Kanji don't graduate.
 
 ## Adding words
 
@@ -39,7 +39,7 @@ The scan works best on a flat, well-lit textbook list in the style of Genki's vo
 
 ## Adding kanji
 
-Kanji decks are **scan-only**. Tap **📷 Scan** on a kanji deck and photograph a kanji page. For each character the scan extracts:
+Kanji decks are **scan-only**. Tap **📷 Scan Kanji** on a kanji deck and photograph a kanji page. For each character the scan extracts:
 
 - on and kun readings, converted to hiragana
 - meanings
@@ -47,13 +47,16 @@ Kanji decks are **scan-only**. Tap **📷 Scan** on a kanji deck and photograph 
 
 Any field the scan missed is filled automatically from kanjiapi.dev. Tap **🔍 Look up** on a row to retry that fill.
 
+To fix a kanji after saving (including a misread character), open it and choose **⋮ → Edit kanji**, or tap **✎** on its flashcard. Separate several readings or meanings with commas (`,` or `、`). Editing keeps the kanji's review progress.
+
 ## Reviewing (flashcards)
 
 Open a deck and switch from **List** to **Flashcards**.
 
 - **Tap** a card to flip it.
 - **Swipe right**: you knew it. The card moves up one box: due again in 1 → 3 → 7 → 14 days.
-- **Swipe left**: you didn't. The card drops to box 1, is due again the same day, and comes back three cards later in the current session.
+- **Swipe left**: you didn't. The card drops to box 1, is due again the same day, and comes back later in the current session, after 3 to 7 cards you haven't missed yet. Missed cards never just repeat among themselves.
+- Each session starts with your weakest cards first, in a random order within each level, so you can't learn the sequence instead of the words.
 - **✎** on a card opens it for editing.
 
 ### Two directions for words
@@ -62,11 +65,13 @@ A word deck has a **JP → EN / EN → JP** toggle, and each label shows how man
 
 - When one direction's queue is empty, the card stack tells you how many words are due the other way and gives you a button to switch.
 - **🔊** appears only on the Japanese side during **JP → EN** review. It speaks the furigana using the device's Japanese voice. It never plays automatically, and it isn't offered in EN → JP, where it would give the answer away.
-- Once a word reaches a 10-right streak in one direction, you'll see "Mastered … — keep going on the other direction!". That direction **pauses** (stops being due) until the other direction also reaches 10.
+- Once a word reaches a 5-right streak in one direction, you'll see "Mastered … — keep going on the other direction!". That direction **pauses** (stops being due) until the other direction also reaches 5. The word list shows a badge such as **JP → EN ✓** on the word, so you can see why it no longer comes up that way.
 
 ### Graduating to Memorized
 
-When a card is ready (both directions at a 10-right streak for words; a 10-right streak for kanji), a prompt offers to move it to the Memorized deck. You can dismiss the prompt and keep the card in its deck.
+When a word is ready (both directions at a 5-right streak), a prompt offers to move it to the Memorized deck. You can dismiss the prompt and keep the word in its deck.
+
+Kanji never graduate. A kanji you know well stays in its deck and comes back every 14 days.
 
 Open a word in the Memorized deck to **revert** it. It goes back to its original deck with its review progress reset. This isn't possible if that deck has since been deleted.
 

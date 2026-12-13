@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Dimensions, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -10,6 +10,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import { requeueMissedCard } from '../domain/reviewQueue';
 import { useTheme } from '../theme/useTheme';
 import type { ThemeColors } from '../theme/tokens';
 
@@ -26,8 +27,9 @@ export interface SwipeDeckProps<T> {
   // Called once the fling-away animation has finished. May report that the item
   // has earned graduation, which shows the memorize prompt, and/or a brief
   // non-blocking note to acknowledge on screen for a couple of seconds.
-  onSwipe: (card: T, direction: SwipeDirection) => Promise<{ readyToMemorize: boolean; note?: string | null }>;
-  renderMemorizePrompt: (card: T, dismiss: () => void) => ReactNode;
+  onSwipe: (card: T, direction: SwipeDirection) => Promise<{ readyToMemorize?: boolean; note?: string | null }>;
+  // Omit for items that never graduate (kanji).
+  renderMemorizePrompt?: (card: T, dismiss: () => void) => ReactNode;
   emptyText: string;
   // When given, shows a button under emptyText once the queue runs out.
   emptyAction?: { label: string; onPress: () => void };
@@ -39,14 +41,6 @@ export interface SwipeDeckProps<T> {
   // Restricts the onSpeak button to only one side of the card (e.g. the side
   // that shows the Japanese text). Omit to show it on both sides.
   speakSide?: 'front' | 'back';
-}
-
-// A missed card goes back into the queue three cards later, so it comes around
-// again this session without immediately repeating.
-function requeueAfterLeft<T>(rest: T[], card: T): T[] {
-  const next = [...rest];
-  next.splice(Math.min(3, next.length), 0, card);
-  return next;
 }
 
 export default function SwipeDeck<T extends { id: number }>({
@@ -66,6 +60,9 @@ export default function SwipeDeck<T extends { id: number }>({
   const [flipped, setFlipped] = useState(false);
   const [pendingMemorize, setPendingMemorize] = useState<T | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  // Cards missed so far this session. A ref, not state: it only decides where
+  // the next missed card goes back into the queue and never affects rendering.
+  const missedIdsRef = useRef<ReadonlySet<number>>(new Set());
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
 
@@ -88,16 +85,21 @@ export default function SwipeDeck<T extends { id: number }>({
     if (!card) return;
 
     setFlipped(false);
-    setQueue((prev) => {
-      const rest = prev.slice(1);
-      return direction === 'left' ? requeueAfterLeft(rest, card) : rest;
-    });
+    if (direction === 'left') {
+      // A missed card comes back after 3–7 cards not yet missed this session,
+      // so new cards keep appearing between repeats (see requeueMissedCard).
+      const missedBefore = missedIdsRef.current;
+      setQueue((prev) => requeueMissedCard(prev.slice(1), card, missedBefore));
+      missedIdsRef.current = new Set([...missedBefore, card.id]);
+    } else {
+      setQueue((prev) => prev.slice(1));
+    }
     translateX.value = 0;
     rotate.value = 0;
 
     Promise.resolve(onSwipe(card, direction))
       .then((result) => {
-        if (result?.readyToMemorize) setPendingMemorize(card);
+        if (result?.readyToMemorize && renderMemorizePrompt) setPendingMemorize(card);
         else if (result?.note) {
           setNote(result.note);
           setTimeout(() => setNote(null), 2200);
@@ -148,7 +150,7 @@ export default function SwipeDeck<T extends { id: number }>({
     opacity: interpolate(translateX.value, [-STAMP_RANGE, 0], [1, 0], Extrapolation.CLAMP),
   }));
 
-  if (pendingMemorize) {
+  if (pendingMemorize && renderMemorizePrompt) {
     return <View style={styles.container}>{renderMemorizePrompt(pendingMemorize, () => setPendingMemorize(null))}</View>;
   }
 

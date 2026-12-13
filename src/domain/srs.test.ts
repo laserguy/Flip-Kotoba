@@ -1,5 +1,5 @@
 import { applySwipe, dueDateForBoxLevel, reviewScheduleSteps } from './srs';
-import { MAX_BOX_LEVEL, MIN_BOX_LEVEL } from './constants';
+import { MAX_BOX_LEVEL, MEMORIZE_STREAK_THRESHOLD, MIN_BOX_LEVEL } from './constants';
 
 describe('dueDateForBoxLevel', () => {
   it('maps each box level to the correct interval in days', () => {
@@ -51,13 +51,22 @@ describe('applySwipe', () => {
 
   it('increments the right streak, capped at the memorize threshold', () => {
     expect(applySwipe({ boxLevel: 1, rightStreak: 0 }, 'right', now).rightStreak).toBe(1);
-    expect(applySwipe({ boxLevel: 1, rightStreak: 9 }, 'right', now).rightStreak).toBe(10);
-    expect(applySwipe({ boxLevel: 1, rightStreak: 10 }, 'right', now).rightStreak).toBe(10);
+    expect(applySwipe({ boxLevel: 1, rightStreak: 3 }, 'right', now).rightStreak).toBe(4);
+    expect(applySwipe({ boxLevel: 1, rightStreak: 4 }, 'right', now).rightStreak).toBe(5);
+    expect(applySwipe({ boxLevel: 1, rightStreak: 5 }, 'right', now).rightStreak).toBe(5);
   });
 
-  it('only signals readyToMemorize once the streak reaches 10', () => {
-    expect(applySwipe({ boxLevel: 1, rightStreak: 8 }, 'right', now).readyToMemorize).toBe(false);
-    expect(applySwipe({ boxLevel: 1, rightStreak: 9 }, 'right', now).readyToMemorize).toBe(true);
+  it('only signals readyToMemorize once the streak reaches 5', () => {
+    expect(MEMORIZE_STREAK_THRESHOLD).toBe(5);
+    expect(applySwipe({ boxLevel: 1, rightStreak: 3 }, 'right', now).readyToMemorize).toBe(false);
+    expect(applySwipe({ boxLevel: 1, rightStreak: 4 }, 'right', now).readyToMemorize).toBe(true);
+  });
+
+  // Streaks stored under the old threshold of 10 can be anywhere from 6 to 10.
+  it('brings a streak stored above the threshold down to it, still ready to memorize', () => {
+    const outcome = applySwipe({ boxLevel: 5, rightStreak: 8 }, 'right', now);
+    expect(outcome.rightStreak).toBe(5);
+    expect(outcome.readyToMemorize).toBe(true);
   });
 
   it('resets box level and streak to zero on a left swipe, regardless of prior progress', () => {

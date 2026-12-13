@@ -4,6 +4,7 @@ import type { ReviewDirection, WordInput } from '../entities/Word';
 import { applySwipe } from '../srs';
 import { MEMORIZE_STREAK_THRESHOLD } from '../constants';
 import { otherDirection, type DueCounts } from '../reviewDirection';
+import { shuffleWithinBoxes, type RandomSource } from '../reviewQueue';
 
 function normalize(input: WordInput): WordInput {
   const kanji = input.kanji?.trim() || null;
@@ -24,14 +25,20 @@ function normalize(input: WordInput): WordInput {
   };
 }
 
-export function createWordUseCases(wordRepository: WordRepository, deckRepository: DeckRepository) {
+export function createWordUseCases(
+  wordRepository: WordRepository,
+  deckRepository: DeckRepository,
+  random: RandomSource = Math.random,
+) {
   return {
     createWord: async (input: WordInput) => wordRepository.create(normalize(input)),
     updateWord: async (id: number, input: WordInput) => wordRepository.update(id, normalize(input)),
     deleteWord: (id: number) => wordRepository.delete(id),
     getWordById: (id: number) => wordRepository.findById(id),
-    getDueWords: (deckId: number, direction: ReviewDirection, now: Date = new Date()) =>
-      wordRepository.getDue(deckId, direction, now),
+    getDueWords: async (deckId: number, direction: ReviewDirection, now: Date = new Date()) => {
+      const dueWords = await wordRepository.getDue(deckId, direction, now);
+      return shuffleWithinBoxes(dueWords, (word) => word[direction].boxLevel, random);
+    },
 
     // Reuses getDue rather than a separate count query so the numbers always
     // match the cards a review session would actually show (pause rule included).

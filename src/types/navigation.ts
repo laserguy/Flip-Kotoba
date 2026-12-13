@@ -11,4 +11,5 @@ export type RootStackParamList = {
   ScanVocab: { deckId: number; deckName: string };
   ScanKanji: { deckId: number; deckName: string };
   KanjiDetail: { kanjiId: number };
+  KanjiForm: { kanjiId: number };
 };

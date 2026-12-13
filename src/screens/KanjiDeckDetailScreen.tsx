@@ -81,7 +81,12 @@ export default function KanjiDeckDetailScreen({ route, navigation }: Props) {
       )}
 
       {mode === 'flashcards' && !isMemorized ? (
-        dueKanji === null ? null : <KanjiFlashcards initialKanji={dueKanji} />
+        dueKanji === null ? null : (
+          <KanjiFlashcards
+            initialKanji={dueKanji}
+            onEdit={(card) => navigation.navigate('KanjiForm', { kanjiId: card.id })}
+          />
+        )
       ) : kanji && kanji.length === 0 ? (
         <View style={styles.emptyContainer}>
           <Text style={styles.emptyText}>No kanji yet.</Text>

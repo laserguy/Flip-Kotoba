@@ -212,19 +212,15 @@ export function createFakeKanjiRepository(seed: Kanji[] = []): KanjiRepository {
       Object.assign(kanji, state);
       return kanji;
     },
-    async moveToMemorized(id, memorizedDeckId, originDeckId) {
+    async update(id, content) {
       const kanji = getOrThrow(id);
-      kanji.deckId = memorizedDeckId;
-      kanji.originDeckId = originDeckId;
-      return kanji;
-    },
-    async revertFromMemorized(id, originDeckId) {
-      const kanji = getOrThrow(id);
-      kanji.deckId = originDeckId;
-      kanji.originDeckId = null;
-      kanji.boxLevel = 1;
-      kanji.rightStreak = 0;
-      kanji.nextDueAt = new Date();
+      Object.assign(kanji, {
+        character: content.character,
+        onReadings: [...content.onReadings],
+        kunReadings: [...content.kunReadings],
+        meanings: [...content.meanings],
+        exampleWords: content.exampleWords.map((word) => ({ ...word })),
+      });
       return kanji;
     },
   };

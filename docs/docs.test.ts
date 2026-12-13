@@ -4,6 +4,7 @@ import { is } from 'drizzle-orm';
 import { SQLiteTable, getTableConfig } from 'drizzle-orm/sqlite-core';
 import * as schema from '../src/infrastructure/db/schema';
 import { BOX_INTERVAL_DAYS, DECK_NAME_MAX_LENGTH, MEMORIZE_STREAK_THRESHOLD } from '../src/domain/constants';
+import { MAX_MISSED_CARD_GAP, MIN_MISSED_CARD_GAP } from '../src/domain/reviewQueue';
 import { BACKUP_FORMAT_VERSION } from '../src/domain/entities/Backup';
 
 // Fails when the documentation drifts from the code. Only mechanically
@@ -135,6 +136,8 @@ describe('documentation stays in sync with the code', () => {
       { doc: 'docs/usage.md', text: `${MEMORIZE_STREAK_THRESHOLD}-right streak` },
       { doc: 'docs/decisions.md', text: `${MEMORIZE_STREAK_THRESHOLD}-right streak` },
       { doc: 'README.md', text: `${MEMORIZE_STREAK_THRESHOLD} right answers in a row` },
+      { doc: ARCHITECTURE_DOC, text: `(${MIN_MISSED_CARD_GAP}–${MAX_MISSED_CARD_GAP})` },
+      { doc: 'docs/usage.md', text: `after ${MIN_MISSED_CARD_GAP} to ${MAX_MISSED_CARD_GAP} cards` },
       { doc: ARCHITECTURE_DOC, text: `DECK_NAME_MAX_LENGTH = ${DECK_NAME_MAX_LENGTH}` },
       { doc: 'docs/usage.md', text: `capped at ${DECK_NAME_MAX_LENGTH} characters` },
       { doc: ARCHITECTURE_DOC, text: `BACKUP_FORMAT_VERSION = ${BACKUP_FORMAT_VERSION}` },

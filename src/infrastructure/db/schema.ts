@@ -47,9 +47,11 @@ export const words = sqliteTable('words', {
   // --- SRS review state: Japanese → English direction ---
   // 1-5, interval grows with box level; resets to 1 on a left swipe.
   boxLevel: integer('box_level').notNull().default(1),
-  // Consecutive right swipes; resets to 0 on any left swipe. Hitting 10 marks
-  // this direction mastered — the word only moves to the memorized deck once
-  // both directions have independently hit 10.
+  // Consecutive right swipes; resets to 0 on any left swipe. Reaching
+  // MEMORIZE_STREAK_THRESHOLD marks this direction mastered — the word only moves
+  // to the memorized deck once both directions have independently reached it.
+  // The 0-10 check below is wider than the threshold on purpose: streaks stored
+  // when the threshold was 10 stay valid.
   rightStreak: integer('right_streak').notNull().default(0),
   // New words are due immediately (defaults to now).
   nextDueAt: integer('next_due_at', { mode: 'timestamp' })

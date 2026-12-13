@@ -1,7 +1,7 @@
 import { and, asc, eq, lte } from 'drizzle-orm';
 import { db } from '../db/client';
 import { kanji, type KanjiRow } from '../db/schema';
-import type { Kanji, KanjiInput } from '../../domain/entities/Kanji';
+import type { Kanji, KanjiContent, KanjiInput } from '../../domain/entities/Kanji';
 import type { KanjiRepository } from '../../domain/repositories/KanjiRepository';
 import type { ReviewState } from '../../domain/repositories/WordRepository';
 
@@ -62,19 +62,16 @@ export class DrizzleKanjiRepository implements KanjiRepository {
     return toDomain(row);
   }
 
-  async moveToMemorized(id: number, memorizedDeckId: number, originDeckId: number): Promise<Kanji> {
+  async update(id: number, content: KanjiContent): Promise<Kanji> {
     const [row] = await db
       .update(kanji)
-      .set({ deckId: memorizedDeckId, originDeckId })
-      .where(eq(kanji.id, id))
-      .returning();
-    return toDomain(row);
-  }
-
-  async revertFromMemorized(id: number, originDeckId: number): Promise<Kanji> {
-    const [row] = await db
-      .update(kanji)
-      .set({ deckId: originDeckId, originDeckId: null, boxLevel: 1, rightStreak: 0, nextDueAt: new Date() })
+      .set({
+        character: content.character,
+        onReadings: content.onReadings,
+        kunReadings: content.kunReadings,
+        meanings: content.meanings,
+        exampleWords: content.exampleWords,
+      })
       .where(eq(kanji.id, id))
       .returning();
     return toDomain(row);

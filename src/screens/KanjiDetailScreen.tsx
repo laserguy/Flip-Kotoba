@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useFocusEffect } from '@react-navigation/native';
 import type { RootStackParamList } from '../types/navigation';
-import { deleteKanji, getKanjiById, revertKanjiFromMemorized } from '../composition/container';
+import { deleteKanji, getKanjiById } from '../composition/container';
 import type { Kanji } from '../domain/entities/Kanji';
 import HeaderMenu, { type HeaderMenuItem } from '../components/HeaderMenu';
 import KanjiDetailBody from '../components/KanjiDetailBody';
@@ -19,12 +20,15 @@ export default function KanjiDetailScreen({ route, navigation }: Props) {
   const [kanji, setKanji] = useState<Kanji | null>(null);
   const [loaded, setLoaded] = useState(false);
 
-  useEffect(() => {
-    getKanjiById(kanjiId).then((result) => {
-      setKanji(result);
-      setLoaded(true);
-    });
-  }, [kanjiId]);
+  // Reloads on focus so changes made in the edit form show on return.
+  useFocusEffect(
+    useCallback(() => {
+      getKanjiById(kanjiId).then((result) => {
+        setKanji(result);
+        setLoaded(true);
+      });
+    }, [kanjiId]),
+  );
 
   useLayoutEffect(() => {
     if (!kanji) {
@@ -33,6 +37,10 @@ export default function KanjiDetailScreen({ route, navigation }: Props) {
     }
 
     const items: HeaderMenuItem[] = [
+      {
+        label: 'Edit kanji',
+        onPress: () => navigation.navigate('KanjiForm', { kanjiId }),
+      },
       {
         label: 'Delete kanji',
         destructive: true,
@@ -51,16 +59,6 @@ export default function KanjiDetailScreen({ route, navigation }: Props) {
           ]),
       },
     ];
-    if (kanji.originDeckId != null) {
-      items.push({
-        label: 'Revert to Original Deck',
-        onPress: () => {
-          revertKanjiFromMemorized(kanjiId)
-            .then(() => navigation.goBack())
-            .catch(() => Alert.alert("Couldn't revert", 'Please try again.'));
-        },
-      });
-    }
 
     navigation.setOptions({
       title: kanji.character,

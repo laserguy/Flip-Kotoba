@@ -1,14 +1,19 @@
 import { useMemo } from 'react';
 import { StyleSheet, Text } from 'react-native';
 import type { Kanji } from '../domain/entities/Kanji';
-import { moveKanjiToMemorized, recordKanjiSwipe } from '../composition/container';
+import { recordKanjiSwipe } from '../composition/container';
 import { useTheme } from '../theme/useTheme';
 import type { ThemeColors } from '../theme/tokens';
 import SwipeDeck from './SwipeDeck';
 import KanjiDetailBody from './KanjiDetailBody';
-import MemorizePrompt from './MemorizePrompt';
 
-export default function KanjiFlashcards({ initialKanji }: { initialKanji: Kanji[] }) {
+interface KanjiFlashcardsProps {
+  initialKanji: Kanji[];
+  onEdit: (kanji: Kanji) => void;
+}
+
+// Kanji never graduate, so unlike word flashcards there is no memorize prompt.
+export default function KanjiFlashcards({ initialKanji, onEdit }: KanjiFlashcardsProps) {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
 
@@ -17,23 +22,13 @@ export default function KanjiFlashcards({ initialKanji }: { initialKanji: Kanji[
       cards={initialKanji}
       emptyText="All caught up! No kanji due right now."
       remainingText={(count) => `${count} kanji left today`}
-      onSwipe={(kanji, direction) => recordKanjiSwipe(kanji.id, direction)}
+      onSwipe={async (kanji, direction) => {
+        await recordKanjiSwipe(kanji.id, direction);
+        return {};
+      }}
+      onEdit={onEdit}
       renderFront={(kanji) => <Text style={styles.character}>{kanji.character}</Text>}
       renderBack={(kanji) => <KanjiDetailBody kanji={kanji} />}
-      renderMemorizePrompt={(kanji, dismiss) => (
-        <MemorizePrompt
-          title="You know this kanji well!"
-          headline={kanji.character}
-          subline={kanji.meanings.join(', ')}
-          onMemorize={() => {
-            moveKanjiToMemorized(kanji.id).catch((error) => {
-              console.warn('Failed to move kanji to Memorized:', error);
-            });
-            dismiss();
-          }}
-          onDismiss={dismiss}
-        />
-      )}
     />
   );
 }
